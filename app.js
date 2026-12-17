@@ -794,6 +794,14 @@ async function loadStep2Ingestion() {
   if (res.is_preset_vnm && d.erd_mermaid) {
     erdCard.classList.remove('hidden');
     document.getElementById('s1-erd').innerHTML = `<div class="mermaid-wrap"><div class="mermaid">${d.erd_mermaid}</div></div>`;
+    // Tiền kết xuất SVG của sơ đồ ERD để khi xuất Báo cáo PDF Bước 2 luôn hiện đúng hình sơ đồ (kể cả khi chưa mở mục ERD)
+    if (window.mermaid && typeof window.mermaid.render === 'function') {
+      try {
+        window.mermaid.render('s1-erd-export-svg-' + Date.now(), d.erd_mermaid).then((out) => {
+          if (out && out.svg) window.__S1_ERD_SVG__ = out.svg;
+        }).catch(() => {});
+      } catch (_) {}
+    }
     if (dictCard && Array.isArray(d.data_dictionary) && d.data_dictionary.length) {
       dictCard.classList.remove('hidden');
       document.getElementById('s1-dict').innerHTML = `

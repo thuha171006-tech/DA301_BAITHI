@@ -132,6 +132,11 @@
     .kpi-box .kpi-val { font-size: 15.5px; font-weight: 800; color: #4C1D95; margin-top: 4px; font-variant-numeric: tabular-nums; line-height: 1.28; }
     .kpi-box .kpi-sub { font-size: 11.2px; color: #475569; margin-top: 3px; line-height: 1.4; }
     .meta-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 16px; background: #FAF9FE; border: 1px solid #EAE6F6; border-radius: 12px; padding: 12px 16px; margin: 12px 0; font-size: 12.5px; line-height: 1.55; }
+    .erd-diagram-box { background: #FFFFFF; border: 1px solid #E9E5F5; border-radius: 12px; padding: 14px 16px; margin: 10px 0 14px; page-break-inside: avoid; break-inside: avoid; text-align: center; }
+    .erd-diagram-box svg { width: 100% !important; max-width: 100% !important; height: auto !important; display: block; margin: 0 auto; }
+    .erd-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 14px; margin-top: 8px; font-size: 11px; color: #475569; }
+    .erd-legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .erd-dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
     .toc-box { background: #FAF9FE; border: 1px solid #E9E5F5; border-radius: 12px; padding: 14px 18px; margin: 14px 0; }
     .toc-box ol { margin: 8px 0 0; padding-left: 20px; }
     .toc-box li { margin-bottom: 5px; font-size: 12.6px; line-height: 1.55; }
@@ -293,6 +298,167 @@
     const extAcad = (ext.academic_refs || []).map((r) => `<tr><td>${esc(r.authors)} (${esc(r.year)})</td><td>${esc(r.title)} — ${esc(r.official_doi_or_url || '')}</td><td>${esc(r.core_method_rule)}</td></tr>`).join('');
     const extProv = (ext.province_demographics || []).map((r) => `<tr><td><strong>${esc(r.province)}</strong> (${esc(r.region_group || '')})</td><td><code>${esc(r.npp_codes || '—')}</code></td><td class="num">${r.population_density_per_km2 ?? 'Chờ đối chiếu nguồn NGTK 2024'}</td><td class="num">${r.urbanization_rate_pct !== null && r.urbanization_rate_pct !== undefined ? `${r.urbanization_rate_pct}%` : 'Chờ đối chiếu nguồn NGTK 2024'}</td><td>${esc(r.source_name || '')}</td><td>${esc(r.reference_year || '2024/2025')}</td><td>${esc(r.access_date || '17/12/2026')}</td><td>${esc(r.status || 'Chờ đối chiếu nguồn NGTK 2024')}</td></tr>`).join('');
 
+    const buildFallbackErdSvg = () => `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 510" role="img" aria-label="Sơ đồ Quan hệ Dữ liệu (ERD)">
+        <defs>
+          <marker id="erd-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#7C3AED"/>
+          </marker>
+          <marker id="erd-arr-ext" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+            <path d="M 0 1 L 10 5 L 0 9 z" fill="#079DD9"/>
+          </marker>
+        </defs>
+        <rect x="0" y="0" width="880" height="510" rx="12" fill="#FCFBFF"/>
+        <!-- Layer labels -->
+        <text x="16" y="22" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="700" fill="#6D28D9">TẦNG DANH MỤC GỐC (MASTER — PK)</text>
+        <text x="16" y="198" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="700" fill="#0369A1">TẦNG GIAO DỊCH &amp; TỒN KHO (FACT — FK)</text>
+        <text x="16" y="384" font-family="Be Vietnam Pro, sans-serif" font-size="11" font-weight="700" fill="#047857">TẦNG PHÂN TÍCH (MART) &amp; DỮ LIỆU BÊN NGOÀI</text>
+
+        <!-- MASTER TABLES -->
+        <g font-family="Be Vietnam Pro, sans-serif">
+          <rect x="16" y="34" width="185" height="62" rx="9" fill="#F3E8FF" stroke="#8F60BF" stroke-width="1.5"/>
+          <text x="108" y="55" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4C1D95">DISTRIBUTORS</text>
+          <text x="108" y="72" text-anchor="middle" font-size="9.5" fill="#475569">PK: distributor_id · 12 NPP</text>
+          <text x="108" y="86" text-anchor="middle" font-size="9" fill="#64748B">province · region</text>
+
+          <rect x="236" y="34" width="185" height="62" rx="9" fill="#F3E8FF" stroke="#8F60BF" stroke-width="1.5"/>
+          <text x="328" y="55" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4C1D95">SALES_REPS</text>
+          <text x="328" y="72" text-anchor="middle" font-size="9.5" fill="#475569">PK: rep_id · 86 NVBH</text>
+          <text x="328" y="86" text-anchor="middle" font-size="9" fill="#64748B">FK: distributor_id</text>
+
+          <rect x="456" y="34" width="190" height="62" rx="9" fill="#F3E8FF" stroke="#8F60BF" stroke-width="1.5"/>
+          <text x="551" y="55" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4C1D95">OUTLETS</text>
+          <text x="551" y="72" text-anchor="middle" font-size="9.5" fill="#475569">PK: outlet_id · 15.620→15.003</text>
+          <text x="551" y="86" text-anchor="middle" font-size="9" fill="#64748B">FK: distributor_id, rep_id</text>
+
+          <rect x="680" y="34" width="184" height="62" rx="9" fill="#F3E8FF" stroke="#8F60BF" stroke-width="1.5"/>
+          <text x="772" y="55" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4C1D95">PRODUCTS</text>
+          <text x="772" y="72" text-anchor="middle" font-size="9.5" fill="#475569">PK: sku · 60 SKU (8 ngành)</text>
+          <text x="772" y="86" text-anchor="middle" font-size="9" fill="#64748B">list_price · shelf_life</text>
+
+          <rect x="680" y="114" width="184" height="54" rx="9" fill="#F3E8FF" stroke="#8F60BF" stroke-width="1.5"/>
+          <text x="772" y="135" text-anchor="middle" font-size="11.5" font-weight="800" fill="#4C1D95">TRADE_PROGRAMS</text>
+          <text x="772" y="152" text-anchor="middle" font-size="9.5" fill="#475569">PK: program_id · TP01, TP02</text>
+
+          <!-- FACT TABLES -->
+          <rect x="16" y="212" width="195" height="68" rx="9" fill="#E0F2FE" stroke="#079DD9" stroke-width="1.5"/>
+          <text x="113" y="234" text-anchor="middle" font-size="11.5" font-weight="800" fill="#075985">DISTRIBUTOR_STOCK_DAILY</text>
+          <text x="113" y="250" text-anchor="middle" font-size="9.5" fill="#475569">526.320 dòng tồn kho ngày</text>
+          <text x="113" y="264" text-anchor="middle" font-size="9" fill="#64748B">FK: distributor_id, sku</text>
+
+          <rect x="236" y="212" width="185" height="68" rx="9" fill="#E0F2FE" stroke="#079DD9" stroke-width="1.5"/>
+          <text x="328" y="234" text-anchor="middle" font-size="11.5" font-weight="800" fill="#075985">VISITS</text>
+          <text x="328" y="250" text-anchor="middle" font-size="9.5" fill="#475569">PK: visit_id · 1.042.010 dòng</text>
+          <text x="328" y="264" text-anchor="middle" font-size="9" fill="#64748B">FK: rep_id, outlet_id</text>
+
+          <rect x="446" y="212" width="198" height="68" rx="9" fill="#E0F2FE" stroke="#079DD9" stroke-width="1.5"/>
+          <text x="545" y="234" text-anchor="middle" font-size="11.5" font-weight="800" fill="#075985">ORDER_LINES</text>
+          <text x="545" y="250" text-anchor="middle" font-size="9.5" fill="#475569">2.247.549 dòng đơn hàng</text>
+          <text x="545" y="264" text-anchor="middle" font-size="9" fill="#64748B">FK: visit_id, outlet_id, sku</text>
+
+          <rect x="668" y="212" width="196" height="68" rx="9" fill="#E0F2FE" stroke="#079DD9" stroke-width="1.5"/>
+          <text x="766" y="234" text-anchor="middle" font-size="11.5" font-weight="800" fill="#075985">PROGRAM_ENROLLMENTS</text>
+          <text x="766" y="250" text-anchor="middle" font-size="9.5" fill="#475569">5.130 lượt tham gia CT</text>
+          <text x="766" y="264" text-anchor="middle" font-size="9" fill="#64748B">FK: outlet_id, program_id</text>
+
+          <!-- MART & EXTERNAL -->
+          <rect x="16" y="398" width="208" height="68" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="120" y="420" text-anchor="middle" font-size="11" font-weight="800" fill="#065F46">EXT_PROVINCE_DEMOGRAPHICS</text>
+          <text x="120" y="437" text-anchor="middle" font-size="9.5" fill="#475569">10 tỉnh thí điểm (NSO)</text>
+          <text x="120" y="451" text-anchor="middle" font-size="9" fill="#64748B">Nối: province</text>
+
+          <rect x="248" y="398" width="212" height="68" rx="9" fill="#FFFBEB" stroke="#D97706" stroke-width="1.6"/>
+          <text x="354" y="420" text-anchor="middle" font-size="11.5" font-weight="800" fill="#92400E">OUTLET_WEEK_MART</text>
+          <text x="354" y="437" text-anchor="middle" font-size="9.5" fill="#475569">Bảng tổng hợp CH × Tuần sạch</text>
+          <text x="354" y="451" text-anchor="middle" font-size="9" fill="#64748B">PK: canonical_outlet_id, week</text>
+
+          <rect x="484" y="398" width="192" height="68" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="580" y="420" text-anchor="middle" font-size="10.8" font-weight="800" fill="#065F46">EXT_SEASONALITY_CALENDAR</text>
+          <text x="580" y="437" text-anchor="middle" font-size="9.5" fill="#475569">Lịch mùa vụ 2024–2025</text>
+          <text x="580" y="451" text-anchor="middle" font-size="9" fill="#64748B">Nối: week_start_monday</text>
+
+          <rect x="696" y="398" width="168" height="68" rx="9" fill="#ECFDF5" stroke="#10B981" stroke-width="1.5" stroke-dasharray="5 3"/>
+          <text x="780" y="420" text-anchor="middle" font-size="11" font-weight="800" fill="#065F46">EXT_DAIRY_MARKET</text>
+          <text x="780" y="437" text-anchor="middle" font-size="9.5" fill="#475569">Bối cảnh ngành sữa VN</text>
+          <text x="780" y="451" text-anchor="middle" font-size="9" fill="#64748B">Tham chiếu vĩ mô</text>
+        </g>
+
+        <!-- RELATIONSHIPS (1-N Arrows) -->
+        <g fill="none" stroke="#7C3AED" stroke-width="1.4" marker-end="url(#erd-arr)">
+          <path d="M 201 65 L 234 65"/>
+          <path d="M 421 65 L 454 65"/>
+          <path d="M 108 96 L 108 118 L 515 118 L 515 98"/>
+          <path d="M 85 96 L 85 210"/>
+          <path d="M 328 96 L 328 210"/>
+          <path d="M 495 96 L 495 148 L 365 148 L 365 210"/>
+          <path d="M 551 96 L 551 210"/>
+          <path d="M 421 246 L 444 246"/>
+          <path d="M 730 96 L 730 105 L 598 105 L 598 210"/>
+          <path d="M 680 82 L 664 82 L 664 176 L 165 176 L 165 210"/>
+          <path d="M 615 96 L 615 162 L 718 162 L 718 210"/>
+          <path d="M 772 168 L 772 210"/>
+        </g>
+        <g fill="none" stroke="#079DD9" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#erd-arr-ext)">
+          <path d="M 45 96 L 45 396"/>
+          <path d="M 520 280 L 520 335 L 354 335 L 354 396"/>
+          <path d="M 328 280 L 328 335 L 354 335 L 354 396"/>
+          <path d="M 484 432 L 462 432"/>
+          <path d="M 780 466 L 780 492 L 354 492 L 354 468"/>
+        </g>
+
+        <!-- Edge labels -->
+        <g font-family="Be Vietnam Pro, sans-serif" font-size="8.5" font-weight="600" fill="#5B21B6">
+          <text x="218" y="59" text-anchor="middle">1:N</text>
+          <text x="438" y="59" text-anchor="middle">1:N</text>
+          <text x="310" y="114" text-anchor="middle">phu_trach (1:N)</text>
+          <text x="58" y="156" text-anchor="middle">ton_kho</text>
+          <text x="300" y="156" text-anchor="middle">thuc_hien</text>
+          <text x="430" y="144" text-anchor="middle">duoc_tham</text>
+          <text x="572" y="156" text-anchor="middle">dat_hang</text>
+          <text x="432" y="240" text-anchor="middle">1:N</text>
+          <text x="635" y="102" text-anchor="middle">thuoc_sku</text>
+          <text x="665" y="157" text-anchor="middle">tham_gia</text>
+          <text x="798" y="192" text-anchor="middle">ap_dung</text>
+          <text x="435" y="328" text-anchor="middle" fill="#0369A1">canonical_outlet_id</text>
+          <text x="568" y="486" text-anchor="middle" fill="#047857">boi_canh_nganh (EXT_DAIRY_MARKET → MART)</text>
+        </g>
+      </svg>`;
+
+    const getStep2ErdVisualHtml = () => {
+      if (!d.erd_mermaid) return '';
+      let svgHtml = '';
+      const liveSvg = typeof document !== 'undefined' ? document.querySelector('#s1-erd svg') : null;
+      if (liveSvg) {
+        const clone = liveSvg.cloneNode(true);
+        clone.removeAttribute('height');
+        clone.setAttribute('width', '100%');
+        clone.style.maxWidth = '100%';
+        clone.style.height = 'auto';
+        clone.style.display = 'block';
+        svgHtml = clone.outerHTML;
+      } else if (global.__S1_ERD_SVG__) {
+        svgHtml = String(global.__S1_ERD_SVG__).replace(/<svg([^>]*)>/i, (m, attrs) => {
+          const cleaned = attrs
+            .replace(/\sheight="[^"]*"/gi, '')
+            .replace(/\sstyle="[^"]*"/gi, '');
+          return `<svg${cleaned} width="100%" style="max-width:100%;height:auto;display:block;">`;
+        });
+      } else {
+        svgHtml = buildFallbackErdSvg();
+      }
+      return `
+        <h3>2.2. Sơ đồ Quan hệ Dữ liệu (ERD — gồm 9 bảng gốc &amp; dữ liệu bên ngoài)</h3>
+        <div class="erd-diagram-box">
+          ${svgHtml}
+          <div class="erd-legend">
+            <span><i class="erd-dot" style="background:#8F60BF;"></i>Bảng Danh mục gốc (Master)</span>
+            <span><i class="erd-dot" style="background:#079DD9;"></i>Bảng Giao dịch &amp; Tồn kho (Fact)</span>
+            <span><i class="erd-dot" style="background:#D97706;"></i>Bảng Tổng hợp Phân tích (Mart)</span>
+            <span><i class="erd-dot" style="background:#10B981;"></i>Dữ liệu Bên ngoài chuẩn hóa</span>
+          </div>
+        </div>`;
+    };
+
     const body = `
       <div class="callout"><strong>Tổng quan tiếp nhận:</strong> Phiên <strong>${esc(caseLabel)}</strong> · Tổng <strong>${fmtNum(d.total_rows_actual)} dòng</strong> trên <strong>${files.length} bảng dữ liệu</strong> · Định dạng UTF-8 hợp lệ.</div>
       <h2>Phần 1 — Hồ sơ hóa (Profiling) Toàn bộ Tệp Dữ liệu</h2>
@@ -302,7 +468,7 @@
       ${expChecksHtml}
       <h3>2.1. Kiểm tra Khóa ngoại liên bảng (PK &rarr; FK)</h3>
       <table><thead><tr><th>Chiều quan hệ (Bảng cha &rarr; Bảng con)</th><th>Khóa nối</th><th class="num">Tỷ lệ khớp</th><th class="num">Bản ghi mồ côi</th></tr></thead><tbody>${fkRows}</tbody></table>
-      ${d.erd_mermaid ? `<h3>2.2. Sơ đồ Quan hệ Dữ liệu (ERD — gồm 9 bảng gốc &amp; dữ liệu bên ngoài)</h3><pre style="background:#F8F7FC;border:1px solid #E9E5F5;padding:12px;border-radius:10px;font-size:10.5px;white-space:pre-wrap;">${esc(d.erd_mermaid)}</pre>` : ''}
+      ${getStep2ErdVisualHtml()}
       <div class="page-break"></div>
       <h2>Phần 3 — Từ điển Trường Dữ liệu Đầy đủ (9 CSV gốc, Cột mới tạo &amp; Bảng ngoài)</h2>
       <table><thead><tr><th>Nhóm</th><th>Bảng</th><th>Tên trường</th><th>Kiểu dữ liệu</th><th class="num">Null %</th><th>Ý nghĩa nghiệp vụ &amp; Khóa</th></tr></thead><tbody>${dictRows || '<tr><td colspan="6">Tự động sinh theo hồ sơ cột ở Phần 1.</td></tr>'}</tbody></table>
