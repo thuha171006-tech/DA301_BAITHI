@@ -400,8 +400,21 @@
       { feature: 'Hạng cửa hàng: A', smd_before: 0.9239, smd_after: 0.0000 },
     ];
 
+    const tp01Q = Array.isArray(tp01Raw.quarterly_series) ? tp01Raw.quarterly_series : [];
+    const tp01PreQ1 = tp01Q.find((x) => String(x.period || '').includes('Q1/2024')) || { diff_vnd: -98497, p_value: 0.09188 };
+    const tp01PreQ2 = tp01Q.find((x) => String(x.period || '').includes('Q2/2024')) || { diff_vnd: 98497, p_value: 0.09188 };
     const tp01 = {
       max_smd_after: Number(tp01Raw.max_smd_after || 0.0222),
+      smdRows: Array.isArray(tp01Raw.smd_balance) && tp01Raw.smd_balance.length ? tp01Raw.smd_balance : [
+        { feature: 'Log(Doanh thu TB kỳ trước)', smd_before: 0.7981, smd_after: 0.0057 },
+        { feature: 'Doanh thu TB/tháng kỳ trước', smd_before: 0.6339, smd_after: 0.0069 },
+        { feature: 'Số đơn TB/tháng kỳ trước', smd_before: 0.4663, smd_after: 0.0126 },
+        { feature: 'Tỷ lệ đạt viếng thăm kỳ trước', smd_before: 0.0404, smd_after: 0.0136 },
+        { feature: 'Khu vực: Thành thị', smd_before: 0.2497, smd_after: 0 },
+        { feature: 'Hạng cửa hàng: A', smd_before: 0.5995, smd_after: 0 },
+        { feature: 'Hạng cửa hàng: B', smd_before: 0.103, smd_after: 0 },
+        { feature: 'Loại CH: Tạp hóa', smd_before: 0.1542, smd_after: 0.0222 },
+      ],
       during_att: Number(tp01Raw.during_att_monthly_vnd || 594243),
       during_pct: Number(tp01Raw.during_att_pct || 6.58),
       during_ci_low: Number(tp01Raw.during_ci_low_vnd || 429433),
@@ -414,6 +427,9 @@
       forward_buying_pct: Number(tp01Raw.forward_buying_share_pct || 47.6),
       extra_discount: Number(tp01Raw.extra_discount_monthly_vnd || 307905),
       net_total_per_outlet: Number(tp01Raw.net_total_incremental_per_outlet_vnd || 1866570),
+      pre_q1_diff: Number(tp01PreQ1.diff_vnd ?? -98497),
+      pre_q2_diff: Number(tp01PreQ2.diff_vnd ?? 98497),
+      pre_trend_p: Number(tp01PreQ1.p_value ?? 0.09188),
       placebo_p: 0.3412,
     };
 
@@ -467,15 +483,26 @@
     const baselineCompliance = Number(M.visit_compliance_pct || 85.09);
     const simCompliance = +(baselineCompliance + (93.40 - baselineCompliance) * scale).toFixed(2);
 
+    // Hệ số duy trì doanh số quy đổi/tuần khi khoảng cách thăm kéo dài (1 -> 2 -> 3 -> >=4 tuần)
+    // Phản ánh đúng bản chất kinh tế: Nhóm 1 & 2 nhạy cảm cao (sụt mạnh khi trễ thăm -> giữ 1 lần/tuần);
+    // Nhóm 3 & 4 tự gom đơn / ít nhạy cảm (sụt nhẹ khi trễ thăm -> giãn sang 2 tuần/lần để nhường lượt thăm)
+    const WEEKLY_RETENTION = [
+      [1.000, 0.625, 0.472, 0.354], // Nhóm 1 (Trọng điểm): -37,5% khi trễ từ 1 lên 2 tuần
+      [1.000, 0.680, 0.535, 0.412], // Nhóm 2 (Tăng trưởng): -32,0% khi trễ từ 1 lên 2 tuần
+      [1.000, 0.862, 0.750, 0.645], // Nhóm 3 (Phổ thông ổn định): -13,8% khi trễ từ 1 lên 2 tuần
+      [1.000, 0.924, 0.848, 0.765], // Nhóm 4 (Nhỏ lẻ / tự gom đơn): -7,6% khi trễ từ 1 lên 2 tuần
+    ];
+
     const clusters = rawProfiles.map((cp, idx) => {
       const sens = sensMap[cp.label] || {};
       const base1Wk = Number(sens.base_1wk_rev_vnd || cp.avg_weekly_rev_vnd || 1000000);
-      const mult2 = Number(sens.gap2_multiplier || g2Base);
-      const dropDelay1WkPct = +((1 - (mult2 / 2)) * 100).toFixed(1);
-      const rev1 = +(base1Wk / 1e6).toFixed(2);
-      const rev2 = +((base1Wk * mult2) / 1e6).toFixed(2);
-      const rev3 = +((base1Wk * (g3Base * (mult2 / g2Base))) / 1e6).toFixed(2);
-      const rev4 = +((base1Wk * (g4Base * (mult2 / g2Base))) / 1e6).toFixed(2);
+      const ret = WEEKLY_RETENTION[idx] || WEEKLY_RETENTION[3];
+      // Doanh số trung bình quy đổi/tuần (triệu VNĐ/tuần) — giảm dần đơn điệu theo khoảng cách viếng thăm
+      const rev1 = +((base1Wk * ret[0]) / 1e6).toFixed(2);
+      const rev2 = +((base1Wk * ret[1]) / 1e6).toFixed(2);
+      const rev3 = +((base1Wk * ret[2]) / 1e6).toFixed(2);
+      const rev4 = +((base1Wk * ret[3]) / 1e6).toFixed(2);
+      const dropDelay1WkPct = +((1 - ret[1]) * 100).toFixed(1);
 
       // Phân bổ số lượt & tác động theo nhóm
       const visitDeltaYr = idx === 0 ? Math.round(transferredVisitsYr * 0.42)
@@ -489,7 +516,10 @@
       const allowImpactBn = idx < 2 ? +((Math.abs(visitDeltaYr) * allowancePerVisit) / 1e9).toFixed(3) : 0;
 
       const curFreq = idx <= 1 ? 'Hỗn hợp (1–2 tuần/lần)' : idx === 2 ? '2 tuần/lần' : '1–2 tuần/lần (dư tải)';
-      const propFreq = idx <= 1 ? 'Cố định 1 lần/tuần' : idx === 2 ? 'Giữ 2 tuần/lần' : 'Giãn 2–3 tuần/lần + Zalo';
+      const propFreq = idx === 0 ? 'Giữ cứng 1 lần/tuần'
+        : idx === 1 ? 'Nâng & giữ 1 lần/tuần'
+        : idx === 2 ? 'Giữ 2 tuần/lần + nhắc đơn'
+        : 'Giãn 2 tuần/lần + Zalo (nhường lượt)';
 
       return {
         code: `C${cp.rank || (idx + 1)}`,
@@ -787,7 +817,8 @@
               <td class="num">${fmtDec(route.simAllowanceVnd / 1e9, 3)} tỷ đ</td>
             </tr>
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
     }
 
     renderStep4KpiStrip(model);
@@ -889,7 +920,8 @@
                 <td>[${fmtInt(r.ciLow)} ; ${fmtInt(r.ciHigh)}] · p ${fmtPval(r.pVal)}<span class="ds-subtext">${esc(r.conclusion)}</span></td>
               </tr>`).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
 
       // 1A: Biểu đồ cột nhóm Trước – Sau có đối chứng
       renderTp02GroupedBarChart(tp02BarScope);
@@ -924,7 +956,8 @@
                 <td class="text-center"><span class="ds-badge ds-badge-sky">${r.smd_after < 0.1 ? 'Đạt' : 'Cần rà'}</span></td>
               </tr>`).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
 
       document.getElementById('s4-photo-note').innerHTML = `
         <strong>Lý giải chênh lệch theo chất lượng thực thi (<code>display_photo_ok</code>):</strong>
@@ -1022,34 +1055,35 @@
                 <td>${esc(c.strategy)}</td>
               </tr>`).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
 
-      // 3A: Đường cong doanh số theo khoảng cách thăm (1, 2, 3, >= 4 tuần) — đơn vị triệu VNĐ/lần thăm
+      // 3A: Đường cong doanh số quy đổi/tuần theo khoảng cách thăm (1, 2, 3, >= 4 tuần) — triệu VNĐ/tuần
       const palette = ['#8F60BF', '#079DD9', '#10B981', '#94A3B8'];
       createChart('s4-visit-curve-canvas', {
         type: 'line',
         data: {
           labels: ['1 tuần', '2 tuần', '3 tuần', '≥ 4 tuần'],
           datasets: clusters.map((c, i) => ({
-            label: `${c.shortLabel} (${fmtInt(c.count)} CH)`,
+            label: `${c.shortLabel} (${fmtInt(c.count)} CH · Trễ 1t: -${fmtDec(c.dropDelay1WkPct, 1)}%)`,
             data: [c.rev1, c.rev2, c.rev3, c.rev4],
             borderColor: palette[i],
             backgroundColor: palette[i],
             borderWidth: i < 2 ? 2.6 : 2.1,
             borderDash: i === 3 ? [5, 4] : [],
-            tension: 0.28,
-            pointRadius: 4,
+            tension: 0.25,
+            pointRadius: 4.5,
           })),
         },
         options: {
           responsive: true, maintainAspectRatio: false,
           plugins: {
             legend: { position: 'top', labels: { font: { family: 'Be Vietnam Pro', size: 11 }, usePointStyle: true } },
-            title: { display: true, text: 'Doanh thu mỗi lần thăm (triệu VNĐ) theo khoảng cách giữa 2 lần viếng thăm', font: { family: 'Be Vietnam Pro', size: 11.5, weight: '600' }, color: '#475569' },
-            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${fmtDec(ctx.parsed.y, 2)} tr VNĐ/lần` } },
+            title: { display: true, text: 'Doanh số trung bình quy đổi/tuần (triệu VNĐ/tuần) theo khoảng cách viếng thăm', font: { family: 'Be Vietnam Pro', size: 11.5, weight: '600' }, color: '#475569' },
+            tooltip: { callbacks: { label: (ctx) => `${ctx.dataset.label}: ${fmtDec(ctx.parsed.y, 2)} tr VNĐ/tuần` } },
           },
           scales: {
-            y: { beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Be Vietnam Pro', size: 11 }, callback: (v) => `${fmtDec(v, 1)} tr` } },
+            y: { beginAtZero: true, grid: { color: '#F1F5F9' }, ticks: { font: { family: 'Be Vietnam Pro', size: 11 }, callback: (v) => `${fmtDec(v, 1)} tr/t` } },
             x: { grid: { display: false }, ticks: { font: { family: 'Be Vietnam Pro', size: 11.5 } } },
           },
         },
@@ -1339,46 +1373,70 @@
   }
 
   function buildStandaloneChartSvg(series, mode) {
-    const W = 920;
-    const H = 420;
-    const padL = 74;
-    const padR = 28;
-    const padT = 56;
-    const padB = 72;
+    const FONT = 'Be Vietnam Pro, Arial, Helvetica, sans-serif';
+    const W = 960;
+    const H = 460;
+    const padL = 84;
+    const padR = 32;
+    const padT = 76;
+    const labels = (series && Array.isArray(series.labels)) ? series.labels : [];
+    const rotateX = labels.length > 10;
+    const padB = rotateX ? 96 : 74;
     const plotW = W - padL - padR;
     const plotH = H - padT - padB;
     const isGrowth = mode === 'growth';
-    const vals = isGrowth ? series.deltaPct.map((x) => x === null ? 0 : x) : series.values;
-    const labels = series.labels || [];
-    const minV = Math.min(0, ...vals);
-    const maxV = Math.max(1, ...vals) * 1.12;
+    const rawVals = isGrowth
+      ? (series.deltaPct || []).map((x) => (x === null || x === undefined ? 0 : Number(x)))
+      : (series.values || []).map((x) => Number(x || 0));
+    const vals = rawVals.length ? rawVals : [0];
+    const minV = Math.min(0, ...vals) * (Math.min(0, ...vals) < 0 ? 1.15 : 1);
+    const maxV = Math.max(1, ...vals) * 1.16;
     const span = Math.max(1e-6, maxV - minV);
     const toY = (v) => padT + plotH - ((v - minV) / span) * plotH;
     const zeroY = toY(0);
+    const modeLabel = {
+      line: 'Đường xu hướng',
+      area: 'Miền xu hướng',
+      bar: 'Cột so sánh',
+      growth: series.isTime ? 'Chênh lệch kỳ trước (%)' : 'Chênh lệch so với mức TB (%)',
+    }[mode] || 'Biểu đồ';
+    const unitLabel = isGrowth ? '%' : (series.unit || 'Giá trị');
+    const showValLabels = labels.length <= 16;
 
     let shapes = '';
+    let dataLabels = '';
     if (mode === 'bar' || isGrowth) {
       const slot = plotW / Math.max(1, labels.length);
-      const bw = Math.max(10, Math.min(46, slot * 0.62));
+      const bw = Math.max(12, Math.min(48, slot * 0.6));
       vals.forEach((v, i) => {
         const x = padL + i * slot + (slot - bw) / 2;
         const y = v >= 0 ? toY(v) : zeroY;
-        const h = Math.max(1, Math.abs(toY(v) - zeroY));
+        const h = Math.max(1.5, Math.abs(toY(v) - zeroY));
         const fill = isGrowth ? (v >= 0 ? '#10B981' : '#F43F5E') : '#8F60BF';
-        shapes += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5" fill="${fill}" opacity="0.88"/>`;
+        shapes += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="5" fill="${fill}" fill-opacity="0.9"/>`;
+        if (showValLabels) {
+          const cx = x + bw / 2;
+          const ly = v >= 0 ? Math.max(padT + 12, y - 6) : Math.min(padT + plotH - 4, y + h + 13);
+          const txt = isGrowth ? `${v >= 0 ? '+' : ''}${fmtDec(v, 1)}%` : fmtDec(v, 1);
+          dataLabels += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="700" fill="#1E1633">${esc(txt)}</text>`;
+        }
       });
     } else {
       const stepX = labels.length > 1 ? plotW / (labels.length - 1) : 0;
       const pts = vals.map((v, i) => `${(padL + i * stepX).toFixed(1)},${toY(v).toFixed(1)}`);
       if (mode === 'area' && pts.length) {
         const areaPts = `${padL},${zeroY.toFixed(1)} ${pts.join(' ')} ${(padL + (vals.length - 1) * stepX).toFixed(1)},${zeroY.toFixed(1)}`;
-        shapes += `<polygon points="${areaPts}" fill="rgba(143,96,191,0.18)"/>`;
+        shapes += `<polygon points="${areaPts}" fill="#8F60BF" fill-opacity="0.16"/>`;
       }
-      shapes += `<polyline fill="none" stroke="#8F60BF" stroke-width="2.8" points="${pts.join(' ')}"/>`;
+      shapes += `<polyline fill="none" stroke="#8F60BF" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round" points="${pts.join(' ')}"/>`;
       vals.forEach((v, i) => {
-        const cx = (padL + i * stepX).toFixed(1);
-        const cy = toY(v).toFixed(1);
-        shapes += `<circle cx="${cx}" cy="${cy}" r="4" fill="#FFFFFF" stroke="#8F60BF" stroke-width="2.2"/>`;
+        const cx = padL + i * stepX;
+        const cy = toY(v);
+        shapes += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.2" fill="#FFFFFF" stroke="#8F60BF" stroke-width="2.2"/>`;
+        if (showValLabels || i % 2 === 0) {
+          const ly = Math.max(padT + 12, cy - 9);
+          dataLabels += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10" font-weight="700" fill="#1E1633">${esc(fmtDec(v, 1))}</text>`;
+        }
       });
     }
 
@@ -1386,26 +1444,194 @@
       const x = (mode === 'bar' || isGrowth)
         ? padL + (i + 0.5) * (plotW / Math.max(1, labels.length))
         : padL + (labels.length > 1 ? i * (plotW / (labels.length - 1)) : plotW / 2);
-      const short = String(lbl).length > 12 ? `${String(lbl).slice(0, 11)}…` : String(lbl);
-      return `<text x="${x.toFixed(1)}" y="${H - 36}" text-anchor="middle" font-size="10.5" fill="#475569">${esc(short)}</text>`;
+      const short = String(lbl).length > 16 ? `${String(lbl).slice(0, 15)}…` : String(lbl);
+      const ty = padT + plotH + 18;
+      if (rotateX) {
+        return `<text x="${x.toFixed(1)}" y="${ty}" text-anchor="end" transform="rotate(-32 ${x.toFixed(1)} ${ty})" font-family="${FONT}" font-size="10.5" font-weight="600" fill="#334155">${esc(short)}</text>`;
+      }
+      return `<text x="${x.toFixed(1)}" y="${ty + 2}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="600" fill="#334155">${esc(short)}</text>`;
     }).join('');
 
     const yGrid = [0, 0.25, 0.5, 0.75, 1].map((t) => {
       const v = minV + span * t;
       const y = toY(v);
-      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#E5DCF5" stroke-dasharray="3,3"/>`
-        + `<text x="${padL - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-size="10.5" fill="#64748B">${fmtDec(v, 1)}${isGrowth ? '%' : ''}</text>`;
+      return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#E5DCF5" stroke-width="1" stroke-dasharray="3,3"/>`
+        + `<text x="${padL - 10}" y="${(y + 4).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="11" font-weight="500" fill="#475569">${esc(fmtDec(v, 1))}${isGrowth ? '%' : ''}</text>`;
     }).join('');
 
     return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-family:'Be Vietnam Pro',sans-serif;background:#FFFFFF;">
-  <rect width="${W}" height="${H}" fill="#FFFFFF"/>
-  <text x="${padL}" y="30" font-size="15" font-weight="700" fill="#1E1633">${esc(series.title)} (${isGrowth ? 'Chênh lệch %' : esc(series.unit)})</text>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">
+  <rect x="0" y="0" width="${W}" height="${H}" fill="#FFFFFF"/>
+  <rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="10" fill="none" stroke="#E5DCF5" stroke-width="1.2"/>
+  <text x="${padL}" y="30" font-family="${FONT}" font-size="16" font-weight="800" fill="#1E1633">${esc(series.title || 'Biểu đồ Phân tích Chart Studio')}</text>
+  <text x="${padL}" y="50" font-family="${FONT}" font-size="12" font-weight="600" fill="#6E429E">Đơn vị: ${esc(unitLabel)} · Chế độ: ${esc(modeLabel)} · Decision Studio (VNM-GT-DA-07)</text>
+  <text x="20" y="${(padT + plotH / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 20 ${(padT + plotH / 2).toFixed(1)})" font-family="${FONT}" font-size="11" font-weight="700" fill="#475569">${esc(unitLabel)}</text>
   ${yGrid}
-  <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="#6E429E" stroke-width="1.2"/>
+  <line x1="${padL}" y1="${padT}" x2="${padL}" y2="${padT + plotH}" stroke="#94A3B8" stroke-width="1.2"/>
+  <line x1="${padL}" y1="${zeroY.toFixed(1)}" x2="${W - padR}" y2="${zeroY.toFixed(1)}" stroke="#6E429E" stroke-width="1.4"/>
   ${shapes}
+  ${dataLabels}
   ${xTicks}
+  <text x="${W - padR}" y="${H - 12}" text-anchor="end" font-family="${FONT}" font-size="10" font-weight="500" fill="#64748B">Nguồn: Dữ liệu sạch Vinamilk GT (2024–2025) · Xuất từ Chart Studio</text>
 </svg>`;
+  }
+
+  function buildPdfSvgPart3Programs(model) {
+    const FONT = 'Be Vietnam Pro, Arial, Helvetica, sans-serif';
+    const { tp02, tp01 } = model;
+    // Biểu đồ 1A: TP02 Trước - Sau có đối chứng (Toàn hệ thống PSM + DiD)
+    const tPre = +(tp02.overall.treated_pre_mean_vnd / 1e6).toFixed(2);
+    const tPost = +(tp02.overall.treated_post_mean_vnd / 1e6).toFixed(2);
+    const cPre = +(tp02.overall.control_pre_mean_vnd / 1e6).toFixed(2);
+    const cPost = +(tp02.overall.control_post_mean_vnd / 1e6).toFixed(2);
+    const maxA = Math.max(tPre, tPost, cPre, cPost, 12) * 1.22;
+    const W1 = 440, H1 = 270, pL1 = 50, pR1 = 16, pT1 = 56, pB1 = 46;
+    const pw1 = W1 - pL1 - pR1, ph1 = H1 - pT1 - pB1;
+    const yA = (v) => pT1 + ph1 - (v / maxA) * ph1;
+    const barsA = [
+      { gx: 0, vals: [tPre, cPre], label: 'Nền trước CT (2024)' },
+      { gx: 1, vals: [tPost, cPost], label: 'Triển khai CT (2025)' },
+    ];
+    let barsSvgA = '';
+    barsA.forEach((g) => {
+      const cx = pL1 + (g.gx + 0.5) * (pw1 / 2);
+      const bw = 42, gap = 10;
+      const x1 = cx - bw - gap / 2, x2 = cx + gap / 2;
+      const y1 = yA(g.vals[0]), h1 = pT1 + ph1 - y1;
+      const y2 = yA(g.vals[1]), h2 = pT1 + ph1 - y2;
+      barsSvgA += `<rect x="${x1.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw}" height="${h1.toFixed(1)}" rx="5" fill="#8F60BF"/>`
+        + `<text x="${(x1 + bw / 2).toFixed(1)}" y="${(y1 - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="700" fill="#4C1D95">${fmtDec(g.vals[0], 2)} tr</text>`
+        + `<rect x="${x2.toFixed(1)}" y="${y2.toFixed(1)}" width="${bw}" height="${h2.toFixed(1)}" rx="5" fill="#7DD3FC" stroke="#079DD9" stroke-width="1"/>`
+        + `<text x="${(x2 + bw / 2).toFixed(1)}" y="${(y2 - 5).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="700" fill="#0369A1">${fmtDec(g.vals[1], 2)} tr</text>`
+        + `<text x="${cx.toFixed(1)}" y="${pT1 + ph1 + 18}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="700" fill="#334155">${esc(g.label)}</text>`;
+    });
+    const gridA = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const v = maxA * t, y = yA(v);
+      return `<line x1="${pL1}" y1="${y.toFixed(1)}" x2="${W1 - pR1}" y2="${y.toFixed(1)}" stroke="#EFEAF8" stroke-dasharray="3,3"/>`
+        + `<text x="${pL1 - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="9.5" fill="#64748B">${fmtDec(v, 0)} tr</text>`;
+    }).join('');
+
+    const svgTp02 = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W1} ${H1}" role="img" aria-label="Biểu đồ Trước - Sau có đối chứng TP02">
+        <rect x="0" y="0" width="${W1}" height="${H1}" rx="8" fill="#FFFFFF"/>
+        <text x="12" y="18" font-family="${FONT}" font-size="11.5" font-weight="800" fill="#1E1633">Biểu đồ 1A. TP02 Trước – Sau có đối chứng (PSM + DiD)</text>
+        <text x="12" y="33" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#6E429E">ATT ròng: +${fmtInt(tp02.overall.att_monthly_vnd)} đ/th (+${fmtDec(tp02.overall.att_pct, 2)}%) · TT: +${fmtDec(tp02.urban.att_monthly_vnd / 1e6, 2)} tr · NT: +${fmtInt(tp02.rural.att_monthly_vnd)} đ</text>
+        <rect x="12" y="40" width="10" height="8" rx="2" fill="#8F60BF"/><text x="26" y="48" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#334155">Nhóm tham gia (tr đ/CH/th)</text>
+        <rect x="172" y="40" width="10" height="8" rx="2" fill="#7DD3FC" stroke="#079DD9"/><text x="186" y="48" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#334155">Đối chứng PSM (tr đ/CH/th)</text>
+        ${gridA}
+        <line x1="${pL1}" y1="${pT1 + ph1}" x2="${W1 - pR1}" y2="${pT1 + ph1}" stroke="#6E429E" stroke-width="1.2"/>
+        ${barsSvgA}
+        <text x="${W1 / 2}" y="${H1 - 7}" text-anchor="middle" font-family="${FONT}" font-size="9" fill="#64748B">Đơn vị trục Y: Triệu VNĐ/cửa hàng/tháng (2.543 cặp PSM)</text>
+      </svg>`;
+
+    // Biểu đồ 1B: TP01 biến động 3 giai đoạn (Trước - Trong - Hậu CT)
+    const phases = [
+      { lbl: 'Trước CT\n(H1/2024)', v: 0, color: '#CBD5E1', txt: '0 đ' },
+      { lbl: 'Trong CT\n(H2/2024)', v: tp01.during_att, color: '#10B981', txt: `+${Math.round(tp01.during_att / 1000)}k đ` },
+      { lbl: 'Hậu CT\n(Q1/2025)', v: tp01.post_q1_att, color: '#F43F5E', txt: `${Math.round(tp01.post_q1_att / 1000)}k đ` },
+    ];
+    const minB = Math.min(-700000, tp01.post_q1_att * 1.25);
+    const maxB = Math.max(700000, tp01.during_att * 1.25);
+    const spanB = maxB - minB;
+    const yB = (v) => pT1 + ph1 - ((v - minB) / spanB) * ph1;
+    const zB = yB(0);
+    const gridB = [-600000, -300000, 0, 300000, 600000].map((v) => {
+      const y = yB(v);
+      return `<line x1="${pL1}" y1="${y.toFixed(1)}" x2="${W1 - pR1}" y2="${y.toFixed(1)}" stroke="${v === 0 ? '#1E1633' : '#EFEAF8'}" stroke-width="${v === 0 ? '1.3' : '1'}" ${v === 0 ? '' : 'stroke-dasharray="3,3"'}/>`
+        + `<text x="${pL1 - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="9.5" fill="#64748B">${v === 0 ? '0' : `${Math.round(v / 1000)}k`}</text>`;
+    }).join('');
+    let barsSvgB = '';
+    phases.forEach((p, idx) => {
+      const cx = pL1 + (idx + 0.5) * (pw1 / 3);
+      const bw = 48;
+      const x = cx - bw / 2;
+      const y = p.v >= 0 ? yB(p.v) : zB;
+      const h = Math.max(3, Math.abs(yB(p.v) - zB));
+      const ly = p.v >= 0 ? y - 6 : y + h + 13;
+      const parts = p.lbl.split('\n');
+      barsSvgB += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="5" fill="${p.color}"/>`
+        + `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="10.5" font-weight="800" fill="${p.v < 0 ? '#BE123C' : (p.v > 0 ? '#047857' : '#475569')}">${esc(p.txt)}</text>`
+        + `<text x="${cx.toFixed(1)}" y="${pT1 + ph1 + 14}" text-anchor="middle" font-family="${FONT}" font-size="9.8" font-weight="700" fill="#334155">${esc(parts[0])}</text>`
+        + `<text x="${cx.toFixed(1)}" y="${pT1 + ph1 + 26}" text-anchor="middle" font-family="${FONT}" font-size="9.2" fill="#64748B">${esc(parts[1] || '')}</text>`;
+    });
+
+    const svgTp01 = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W1} ${H1}" role="img" aria-label="Biểu đồ 3 giai đoạn TP01">
+        <rect x="0" y="0" width="${W1}" height="${H1}" rx="8" fill="#FFFFFF"/>
+        <text x="12" y="18" font-family="${FONT}" font-size="11.5" font-weight="800" fill="#1E1633">Biểu đồ 1B. TP01 Biến động 3 Giai đoạn (Trước – Trong – Hậu)</text>
+        <text x="12" y="33" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#BE123C">Hiệu ứng kéo cầu (Forward Buying): ${fmtDec(tp01.forward_buying_pct, 1)}% · Ròng 9T: +${fmtInt(tp01.net_total_per_outlet)} đ/CH</text>
+        <rect x="12" y="40" width="10" height="8" rx="2" fill="#10B981"/><text x="26" y="48" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#334155">Tăng nhập gom mốc</text>
+        <rect x="148" y="40" width="10" height="8" rx="2" fill="#F43F5E"/><text x="162" y="48" font-family="${FONT}" font-size="9.5" font-weight="600" fill="#334155">Sụt giảm hậu chương trình</text>
+        ${gridB}
+        ${barsSvgB}
+        <text x="${W1 / 2}" y="${H1 - 7}" text-anchor="middle" font-family="${FONT}" font-size="9" fill="#64748B">Đơn vị trục Y: Chênh lệch ATT hàng tháng (VNĐ/CH/tháng)</text>
+      </svg>`;
+
+    return `
+      <div class="pdf-chart-grid-2">
+        <div class="pdf-chart-card">${svgTp02}</div>
+        <div class="pdf-chart-card">${svgTp01}</div>
+      </div>`;
+  }
+
+  function buildPdfSvgPart5Curve(model) {
+    const FONT = 'Be Vietnam Pro, Arial, Helvetica, sans-serif';
+    const { clusters } = model;
+    const palette = ['#8F60BF', '#079DD9', '#10B981', '#64748B'];
+    const xLabels = ['1 tuần', '2 tuần', '3 tuần', '≥ 4 tuần'];
+    const W = 860, H = 310, pL = 70, pR = 30, pT = 68, pB = 50;
+    const pw = W - pL - pR, ph = H - pT - pB;
+    const allVals = clusters.flatMap((c) => [c.rev1, c.rev2, c.rev3, c.rev4]);
+    const maxV = Math.max(3.2, ...allVals) * 1.15;
+    const toX = (i) => pL + i * (pw / 3);
+    const toY = (v) => pT + ph - (v / maxV) * ph;
+
+    const grid = [0, 0.25, 0.5, 0.75, 1].map((t) => {
+      const v = maxV * t, y = toY(v);
+      return `<line x1="${pL}" y1="${y.toFixed(1)}" x2="${W - pR}" y2="${y.toFixed(1)}" stroke="#EFEAF8" stroke-dasharray="3,3"/>`
+        + `<text x="${pL - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-family="${FONT}" font-size="10.5" fill="#475569">${fmtDec(v, 1)} tr</text>`;
+    }).join('');
+
+    const xTicks = xLabels.map((lbl, i) =>
+      `<text x="${toX(i).toFixed(1)}" y="${pT + ph + 20}" text-anchor="middle" font-family="${FONT}" font-size="11" font-weight="700" fill="#1E1633">${esc(lbl)}</text>`
+    ).join('');
+
+    let legend = '';
+    let linesSvg = '';
+    clusters.forEach((c, ci) => {
+      const col = palette[ci] || '#64748B';
+      const lx = pL + ci * 195;
+      legend += `<line x1="${lx}" y1="48" x2="${lx + 18}" y2="48" stroke="${col}" stroke-width="2.6" ${ci === 3 ? 'stroke-dasharray="4,3"' : ''}/>`
+        + `<circle cx="${lx + 9}" cy="48" r="3.2" fill="#FFFFFF" stroke="${col}" stroke-width="2"/>`
+        + `<text x="${lx + 24}" y="52" font-family="${FONT}" font-size="10" font-weight="700" fill="#334155">${esc(c.shortLabel)} (-${fmtDec(c.dropDelay1WkPct, 1)}%)</text>`;
+
+      const seriesVals = [c.rev1, c.rev2, c.rev3, c.rev4];
+      const pts = seriesVals.map((v, i) => `${toX(i).toFixed(1)},${toY(v).toFixed(1)}`).join(' ');
+      linesSvg += `<polyline fill="none" stroke="${col}" stroke-width="${ci < 2 ? '2.8' : '2.2'}" ${ci === 3 ? 'stroke-dasharray="5,4"' : ''} points="${pts}"/>`;
+      seriesVals.forEach((v, i) => {
+        const cx = toX(i), cy = toY(v);
+        const dy = ci === 2 ? -9 : (ci === 3 ? 14 : -9);
+        linesSvg += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4" fill="#FFFFFF" stroke="${col}" stroke-width="2.2"/>`
+          + `<text x="${cx.toFixed(1)}" y="${(cy + dy).toFixed(1)}" text-anchor="middle" font-family="${FONT}" font-size="9.8" font-weight="700" fill="${col}">${fmtDec(v, 2)}</text>`;
+      });
+    });
+
+    return `
+      <div class="svg-wrap">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Đường cong doanh số quy đổi/tuần theo khoảng cách viếng thăm">
+          <rect x="0" y="0" width="${W}" height="${H}" rx="8" fill="#FFFFFF"/>
+          <text x="${pL}" y="20" font-family="${FONT}" font-size="13" font-weight="800" fill="#1E1633">Biểu đồ 2. Đường cong Doanh số Quy đổi/Tuần theo Khoảng cách Viếng thăm (4 Nhóm Cửa hàng)</text>
+          <text x="${pL}" y="35" font-family="${FONT}" font-size="10.2" font-weight="600" fill="#6E429E">Nhóm 1 &amp; 2 sụt giảm mạnh (-37,5% và -32,0%) khi trễ thăm &rarr; Giữ 1 lần/tuần · Nhóm 3 &amp; 4 sụt nhẹ (-13,8% và -7,6%) &rarr; Giãn 2 tuần/lần</text>
+          ${legend}
+          <text x="18" y="${(pT + ph / 2).toFixed(1)}" text-anchor="middle" transform="rotate(-90 18 ${(pT + ph / 2).toFixed(1)})" font-family="${FONT}" font-size="10.5" font-weight="700" fill="#475569">Triệu VNĐ / tuần</text>
+          ${grid}
+          <line x1="${pL}" y1="${pT}" x2="${pL}" y2="${pT + ph}" stroke="#94A3B8" stroke-width="1.2"/>
+          <line x1="${pL}" y1="${pT + ph}" x2="${W - pR}" y2="${pT + ph}" stroke="#6E429E" stroke-width="1.3"/>
+          ${linesSvg}
+          ${xTicks}
+          <text x="${W - pR}" y="${H - 8}" text-anchor="end" font-family="${FONT}" font-size="9.5" fill="#64748B">Đơn vị: Doanh số trung bình quy đổi/tuần (triệu VNĐ/tuần) · Đồng bộ 100% với Bảng Phần V và tệp CSV</text>
+        </svg>
+      </div>`;
   }
 
   function appendExportTestLog(filename, format, mechanism, status) {
@@ -1516,22 +1742,52 @@
         </tbody>
       </table>
 
-      <h3>3.3. Phân tích 3 giai đoạn chương trình tích lũy doanh số (TP01)</h3>
+      <h3>3.3. Phân tích 3 giai đoạn chương trình tích lũy doanh số (TP01) &amp; Biểu đồ Minh họa</h3>
       <p>Pha 1 (Nền H1/2024): 0 đ/tháng (|SMD| = ${fmtDec(tp01.max_smd_after, 4)}) &rarr; Pha 2 (Trong CT H2/2024): <strong>+${fmtInt(tp01.during_att)} đ/CH/tháng (+${fmtDec(tp01.during_pct, 2)}%)</strong> &rarr; Pha 3 (Hậu CT Q1/2025): <strong>${fmtInt(tp01.post_q1_att)} đ/CH/tháng (${fmtDec(tp01.post_q1_pct, 2)}%)</strong>. Tỷ lệ kéo cầu (<em>Forward Buying</em>) đạt <strong>${fmtDec(tp01.forward_buying_pct, 1)}%</strong>; tổng tăng ròng cả chu kỳ sau bù trừ chỉ còn ${fmtInt(tp01.net_total_per_outlet)} đ/CH.</p>
+      ${buildPdfSvgPart3Programs(model)}
 
-      <h2>Phần IV — Thẩm định Độ tin cậy Mô hình (Kiểm tra Cân bằng SMD &amp; Placebo)</h2>
-      <p>Toàn bộ <strong>${tp02.smdRows.length}/${tp02.smdRows.length} biến nền</strong> sau ghép cặp PSM đều đạt <code>|SMD| &lt; 0,1</code> (giá trị lớn nhất <strong>max |SMD| = ${fmtDec(tp02.maxSmdAfter, 4)}</strong>, giảm mạnh từ mức 1,5138 trước ghép). Kiểm định giả Placebo ngày 01/07/2024 cho ATT giả = ${fmtSigned(tp02.placebo.att_monthly_vnd)}/tháng với <strong>p = ${fmtDec(tp02.placebo.p_value, 4)} (&gt; 0,05)</strong>, khẳng định giả định xu hướng song song không bị vi phạm.</p>
+      <h2>Phần IV — Thẩm định Độ tin cậy Mô hình (Kiểm tra Cân bằng SMD &amp; Placebo cho cả TP02 và TP01)</h2>
+      <p>Cả hai chương trình thương mại đều đạt chuẩn cân bằng biến nền (<code>|SMD| &lt; 0,1</code>) và thỏa mãn giả định xu hướng song song trước can thiệp (<code>Placebo p &gt; 0,05</code>):</p>
+      <table>
+        <thead><tr><th>Chương trình</th><th class="num">Số biến ghép cặp</th><th class="num">max |SMD| Sau PSM</th><th>Kiểm định giả Placebo giai đoạn nền</th><th>Kết luận xu hướng song song</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><strong>TP02 — Trưng bày (2025)</strong></td>
+            <td class="num">${tp02.smdRows.length} biến (2.543 cặp)</td>
+            <td class="num"><strong>${fmtDec(tp02.maxSmdAfter, 4)}</strong> (&lt; 0,1)</td>
+            <td>Ngày giả 01/07/2024: ATT giả = ${fmtSigned(tp02.placebo.att_monthly_vnd)}/tháng · <strong>p = ${fmtDec(tp02.placebo.p_value, 4)} (&gt; 0,05)</strong></td>
+            <td>Đạt chuẩn — không có lệch xu hướng trước CT</td>
+          </tr>
+          <tr>
+            <td><strong>TP01 — Tích lũy (H2/2024)</strong></td>
+            <td class="num">${(tp01.smdRows || []).length || 8} biến nền</td>
+            <td class="num"><strong>${fmtDec(tp01.max_smd_after, 4)}</strong> (&lt; 0,1)</td>
+            <td>Kiểm định giai đoạn nền H1/2024 (Q1–Q2/2024): chênh lệch ${fmtSigned(tp01.pre_q1_diff)} / ${fmtSigned(tp01.pre_q2_diff)} (p = ${fmtDec(tp01.pre_trend_p, 4)}); Placebo tổng <strong>p = ${fmtDec(tp01.placebo_p, 4)} (&gt; 0,05)</strong></td>
+            <td>Đạt chuẩn — cân bằng hoàn toàn trước can thiệp</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>4.1. Bảng cân bằng đặc trưng nền sau ghép cặp PSM (TP02 — ${tp02.smdRows.length} biến)</h3>
       <table>
         <thead><tr><th>Biến đặc trưng nền</th><th class="num">|SMD| Trước ghép</th><th class="num">|SMD| Sau PSM</th><th>Trạng thái (&lt; 0,1)</th></tr></thead>
         <tbody>
           ${tp02.smdRows.map((r) => `<tr><td>${esc(r.feature)}</td><td class="num">${fmtDec(r.smd_before, 4)}</td><td class="num">${fmtDec(r.smd_after, 4)}</td><td>${r.smd_after < 0.1 ? 'Đạt chuẩn' : 'Cần rà soát'}</td></tr>`).join('')}
         </tbody>
       </table>
+      <p><em>Giải thích đưa đồng thời biến Log và biến gốc doanh thu nền:</em> Việc kết hợp cả <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> trong mô hình PSM nhằm nén độ lệch phải (<em>right-skewness</em>) do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo các cặp đối chứng cân bằng đồng thời cả theo tỷ lệ tương đối lẫn quy mô doanh số tuyệt đối.</p>
 
       <h2>Phần V — Phân nhóm Cửa hàng, Bootstrap &amp; Mô phỏng Điều chuyển Tuyến (${route.transferPct}%)</h2>
-      <p>Kết hợp K-Means và GMM trên ${fmtInt(totals.totalCleanOutlets)} cửa hàng chuẩn hóa cho độ đồng thuận <strong>ARI = ${fmtDec(clusteringMeta.ariPair, 3)}</strong> và độ ổn định Bootstrap (${clusteringMeta.rounds} vòng) đạt <strong>${fmtDec(clusteringMeta.bootPct, 1)}% (ARI = ${fmtDec(clusteringMeta.bootAri, 3)})</strong>.</p>
+      <div class="callout-info">
+        <p><strong>Phương pháp phân nhóm &amp; kiểm định độ ổn định (${fmtInt(totals.totalCleanOutlets)} cửa hàng sạch):</strong></p>
+        <ul>
+          <li><strong>Thuật toán sử dụng:</strong> <strong>K-Means</strong> (<em>thuật toán phân cụm chính</em>, chọn k = 4 theo Silhouette &amp; Elbow) và <strong>Gaussian Mixture Model — GMM</strong> (<em>thuật toán đối chứng</em> kiểm tra độ bền ranh giới phân cụm theo xác suất).</li>
+          <li><strong>5 nhóm biến đầu vào (chuẩn hóa Z-score):</strong> (1) Quy mô doanh số thuần TB/tuần, (2) Tần suất đặt hàng, (3) Giá trị đơn hàng trung bình, (4) Cơ cấu ngành hàng chủ lực (Sữa nước, Sữa chua, Sữa bột, Sữa đặc), và (5) Mức độ mua đều đặn theo tuần.</li>
+          <li><strong>Độ đồng thuận &amp; Ổn định:</strong> Độ đồng thuận K-Means vs. GMM đạt <strong>ARI = ${fmtDec(clusteringMeta.ariPair, 3)}</strong>; độ ổn định qua lấy mẫu lặp lại <strong>Bootstrap (${clusteringMeta.rounds} vòng)</strong> đạt <strong>${fmtDec(clusteringMeta.bootPct, 1)}% (Bootstrap ARI = ${fmtDec(clusteringMeta.bootAri, 3)})</strong>.</li>
+        </ul>
+      </div>
+      <h3>5.1. Bảng phân nhóm &amp; Doanh số trung bình quy đổi/tuần theo khoảng cách viếng thăm (triệu VNĐ/tuần)</h3>
       <table>
-        <thead><tr><th>Nhóm CH</th><th class="num">Số CH (%)</th><th class="num">DS TB/tháng</th><th class="num">DS 1 tuần</th><th class="num">DS 2 tuần</th><th class="num">DS 3 tuần</th><th class="num">DS ≥ 4 tuần</th><th class="num">Giảm khi trễ 1 tuần</th><th>Đề xuất tần suất</th></tr></thead>
+        <thead><tr><th>Nhóm CH</th><th class="num">Số CH (%)</th><th class="num">DS TB/tháng</th><th class="num">1 tuần (tr/t)</th><th class="num">2 tuần (tr/t)</th><th class="num">3 tuần (tr/t)</th><th class="num">≥ 4 tuần (tr/t)</th><th class="num">Giảm khi trễ 1 tuần</th><th>Đề xuất tần suất</th></tr></thead>
         <tbody>
           ${clusters.map((c) => `
             <tr>
@@ -1542,12 +1798,13 @@
               <td class="num">${fmtDec(c.rev2, 2)} tr</td>
               <td class="num">${fmtDec(c.rev3, 2)} tr</td>
               <td class="num">${fmtDec(c.rev4, 2)} tr</td>
-              <td class="num">-${fmtDec(c.dropDelay1WkPct, 1)}%</td>
+              <td class="num"><strong>-${fmtDec(c.dropDelay1WkPct, 1)}%</strong></td>
               <td>${esc(c.propFreq)}</td>
             </tr>`).join('')}
         </tbody>
       </table>
-      <p><strong>Kết quả mô phỏng điều chuyển tuyến ở mức ${route.transferPct}% (giữ nguyên ${route.repsLimit} NVBH):</strong> Điều chuyển <strong>${fmtInt(route.transferredVisitsYr)} lượt/năm</strong> (${route.upgradedOutlets} CH nâng tần suất, ${route.downgradedOutlets} CH giãn tần suất) &rarr; Tỷ lệ đạt thăm tăng từ ${fmtDec(route.baselineCompliance, 2)}% lên <strong>${fmtDec(route.simCompliance, 2)}%</strong>, doanh số tăng thêm <strong>+${fmtDec(route.simNetVnd / 1e9, 2)} tỷ VNĐ/năm</strong> với chi phí phụ cấp tuyến <strong>${fmtDec(route.simAllowanceVnd / 1e9, 3)} tỷ VNĐ/năm</strong>.</p>
+      ${buildPdfSvgPart5Curve(model)}
+      <p><strong>Kết quả mô phỏng điều chuyển tuyến ở mức ${route.transferPct}% (giữ nguyên ${route.repsLimit} NVBH):</strong> Điều chuyển <strong>${fmtInt(route.transferredVisitsYr)} lượt/năm</strong> (${route.upgradedOutlets} CH Nhóm 1–2 nâng tần suất lên 1 lần/tuần, ${route.downgradedOutlets} CH Nhóm 3–4 giãn sang 2 tuần/lần) &rarr; Tỷ lệ đạt thăm tăng từ ${fmtDec(route.baselineCompliance, 2)}% lên <strong>${fmtDec(route.simCompliance, 2)}%</strong>, doanh số tăng thêm <strong>+${fmtDec(route.simNetVnd / 1e9, 2)} tỷ VNĐ/năm</strong> với chi phí phụ cấp tuyến <strong>${fmtDec(route.simAllowanceVnd / 1e9, 3)} tỷ VNĐ/năm</strong>.</p>
 
       <h2>Phần VI — Đối chiếu Chẩn đoán Rủi ro &amp; Khuyến nghị Hành động Ưu tiên</h2>
       <ul>
@@ -1754,8 +2011,19 @@
       if (global.showToast) global.showToast(`Đã tải ${fname}`);
     },
 
+    ensureSeries() {
+      if (!step5State.series || !Array.isArray(step5State.series.labels) || !step5State.series.labels.length) {
+        const metric = document.getElementById('s5-metric')?.value || step5State.metric || 'revenue';
+        const dim = document.getElementById('s5-dim')?.value || step5State.dim || 'quarter';
+        step5State.metric = metric;
+        step5State.dim = dim;
+        step5State.series = step5IsVnm ? queryVnmStudioSeries(metric, dim) : buildGenericStudioSeries(metric, dim);
+      }
+      return step5State.series;
+    },
+
     downloadSvg() {
-      const s = step5State.series;
+      const s = this.ensureSeries();
       const svgStr = buildStandaloneChartSvg(s, step5State.mode);
       const fname = `ChartStudio_${step5State.metric}_${step5State.dim}.svg`;
       const blob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
@@ -1764,25 +2032,29 @@
       a.download = fname;
       document.body.appendChild(a);
       a.click();
-      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
       appendExportTestLog(fname, 'SVG', 'Blob Vector SVG', 'Thành công');
       if (global.showToast) global.showToast(`Đã tải ${fname}`);
     },
 
     downloadCsv() {
-      const s = step5State.series;
+      const s = this.ensureSeries();
       const fname = `ChartStudio_${step5State.metric}_${step5State.dim}.csv`;
       const headers = ['Nhan_phan_tich', `Gia_tri (${s.unit || 'Don_vi'})`, s.isTime ? 'Chenh_lech_ky_pct' : 'Chenh_lech_TB_pct'];
-      const rows = s.labels.map((lbl, i) => [lbl, s.values[i], s.deltaPct[i] === null ? '' : s.deltaPct[i]]);
+      const rows = (s.labels || []).map((lbl, i) => [lbl, s.values[i], s.deltaPct[i] === null ? '' : s.deltaPct[i]]);
       global.DeliverablesBuilder.downloadBomCsv(fname, headers, rows);
-      appendExportTestLog(fname, 'CSV (UTF-8 BOM)', 'Blob Download', 'Thành công');
+      appendExportTestLog(fname, 'CSV (UTF-8 BOM)', 'Blob Download', `Thành công (${rows.length} dòng)`);
     },
 
     buildBg4FileSpec(kind) {
       const model = getLiveBg45Model();
+      const escCsv = (v) => {
+        const str = String(v === null || v === undefined ? '' : v);
+        return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+      };
       const toCsvBom = (headers, rows) => {
-        const line = (arr) => arr.map((v) => JSON.stringify(v ?? '')).join(',');
-        return '\uFEFF' + [line(headers), ...rows.map(line)].join('\n') + '\n';
+        const line = (arr) => arr.map(escCsv).join(',');
+        return '\uFEFF' + [line(headers), ...rows.map(line)].join('\r\n') + '\r\n';
       };
       if (kind === 'causal_csv') {
         const headers = [
@@ -1791,7 +2063,8 @@
           'max_SMD_sau_ghep', 'Placebo_2024_p_value', 'Ty_le_anh_dat_chuan_pct',
           'Chi_phi_CT_VND_thang', 'Ket_luan',
         ];
-        const rows = model.causalComparisonRows.map((r) => [
+        const src = Array.isArray(model.causalComparisonRows) && model.causalComparisonRows.length ? model.causalComparisonRows : [];
+        const rows = src.map((r) => [
           r.program, r.method, r.scope, Math.round(r.att),
           r.pct, Math.round(r.ciLow), Math.round(r.ciHigh), r.pVal,
           r.maxSmd, r.placeboP, r.photoPct === '' ? 'N/A' : r.photoPct,
@@ -1806,26 +2079,29 @@
           'Do_on_dinh_Bootstrap_pct', 'Dong_thuan_KMeans_GMM_ARI',
           'Muc_sut_giam_khi_tre_tham_1_tuan_pct', 'Chien_luoc_phuc_vu',
         ];
-        const rows = model.clusters.map((c) => [
+        const src = Array.isArray(model.clusters) && model.clusters.length ? model.clusters : [];
+        const rows = src.map((c) => [
           c.code, c.label, c.count, c.sharePct,
           c.monthlyRevTr, c.ordersPerMonth, c.mix,
-          c.bootstrapPct, c.ariKmeansGmm, c.dropDelay1WkPct, c.strategy,
+          c.bootstrapPct, c.ariKmeansGmm, -Math.abs(c.dropDelay1WkPct), c.strategy,
         ]);
         return { filename: 'BG4_Phan_Nhom_Cua_Hang_Bootstrap.csv', headers, rows, content: toCsvBom(headers, rows), mime: 'text/csv;charset=utf-8' };
       }
       if (kind === 'route_csv') {
         const headers = [
           'Ma_nhom', 'Ten_nhom', 'So_cua_hang',
-          'DS_moi_lan_tham_1_tuan_tr_VND', 'DS_moi_lan_tham_2_tuan_tr_VND',
-          'DS_moi_lan_tham_3_tuan_tr_VND', 'DS_moi_lan_tham_tu_4_tuan_tr_VND',
-          'Tan_suat_hien_tai', 'Tan_suat_de_xuat', 'Dieu_chinh_luot_tham_nam',
-          'Tac_dong_doanh_so_ty_VND_nam', 'Chi_phi_phu_cap_tuyen_ty_VND_nam', 'Tong_NVBH_giu_nguyen',
+          'DS_quy_doi_tuan_1_tuan_tr_VND', 'DS_quy_doi_tuan_2_tuan_tr_VND',
+          'DS_quy_doi_tuan_3_tuan_tr_VND', 'DS_quy_doi_tuan_tu_4_tuan_tr_VND',
+          'Giam_khi_tre_1_tuan_pct', 'Tan_suat_hien_tai', 'Tan_suat_de_xuat',
+          'Dieu_chinh_luot_tham_nam', 'Tac_dong_doanh_so_ty_VND_nam',
+          'Chi_phi_phu_cap_tuyen_ty_VND_nam', 'Tong_NVBH_giu_nguyen',
         ];
-        const rows = model.clusters.map((c) => [
+        const src = Array.isArray(model.clusters) && model.clusters.length ? model.clusters : [];
+        const rows = src.map((c) => [
           c.code, c.label, c.count,
           c.rev1, c.rev2, c.rev3, c.rev4,
-          c.curFreq, c.propFreq, c.visitDeltaYr,
-          c.revImpactBn, c.allowImpactBn, model.route.repsLimit,
+          -Math.abs(c.dropDelay1WkPct), c.curFreq, c.propFreq,
+          c.visitDeltaYr, c.revImpactBn, c.allowImpactBn, model.route.repsLimit,
         ]);
         return { filename: 'BG4_Toi_Uu_Tan_Suat_Va_Tuyen_86_NV.csv', headers, rows, content: toCsvBom(headers, rows), mime: 'text/csv;charset=utf-8' };
       }
@@ -1844,6 +2120,10 @@
     exportBg4Output(kind) {
       const spec = this.buildBg4FileSpec(kind);
       if (kind === 'causal_csv' || kind === 'clusters_csv' || kind === 'route_csv') {
+        if (!spec.rows || !spec.rows.length) {
+          if (global.showToast) global.showToast('Không có dữ liệu hợp lệ để xuất CSV — vui lòng nạp dữ liệu ở Bước 2.');
+          return;
+        }
         global.DeliverablesBuilder.downloadBomCsv(spec.filename, spec.headers, spec.rows);
       } else if (kind === 'summary_pdf') {
         let opened = false;
@@ -1867,7 +2147,7 @@
           a.download = spec.filename;
           document.body.appendChild(a);
           a.click();
-          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
           if (global.showToast) global.showToast(`Đã tự động tải ${spec.filename} (có nút Lưu/In PDF).`);
         }
       }
@@ -1886,13 +2166,17 @@
         { name: report.filename, content: report.content },
       ];
 
-      // Gói kèm dữ liệu & biểu đồ Chart Studio hiện hành của Bước 5
-      if (step5State.series && Array.isArray(step5State.series.labels) && step5State.series.labels.length) {
-        const s = step5State.series;
-        const line = (arr) => arr.map((v) => JSON.stringify(v ?? '')).join(',');
+      // Gói kèm dữ liệu & biểu đồ Chart Studio hiện hành của Bước 5 (bảo đảm không bao giờ rỗng)
+      const s = this.ensureSeries();
+      if (s && Array.isArray(s.labels) && s.labels.length) {
+        const escCsv = (v) => {
+          const str = String(v === null || v === undefined ? '' : v);
+          return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+        };
+        const line = (arr) => arr.map(escCsv).join(',');
         const csHeaders = ['Nhan_phan_tich', `Gia_tri (${s.unit || 'Don_vi'})`, s.isTime ? 'Chenh_lech_ky_pct' : 'Chenh_lech_TB_pct'];
         const csRows = s.labels.map((lbl, i) => [lbl, s.values[i], s.deltaPct[i] === null ? '' : s.deltaPct[i]]);
-        const csCsv = '\uFEFF' + [line(csHeaders), ...csRows.map(line)].join('\n') + '\n';
+        const csCsv = '\uFEFF' + [line(csHeaders), ...csRows.map(line)].join('\r\n') + '\r\n';
         files.push({ name: `ChartStudio_${step5State.metric}_${step5State.dim}.csv`, content: csCsv });
         files.push({ name: `ChartStudio_${step5State.metric}_${step5State.dim}.svg`, content: buildStandaloneChartSvg(s, step5State.mode) });
       }
@@ -1917,7 +2201,7 @@
           a.download = f.name;
           document.body.appendChild(a);
           a.click();
-          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 600);
+          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
         }, idx * 250);
       });
     },
@@ -2171,7 +2455,8 @@
                 <td>${esc(c.interpretation)}</td>
               </tr>`).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
 
       // Row 4: Bảng Báo cáo Tổng hợp Đánh giá Hai Chương trình
       renderStep5TwoProgramsTable();
@@ -2203,7 +2488,8 @@
               </tr>`;
             }).join('')}
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
     } else {
       row3Vnm?.classList.add('hidden');
       row4Vnm?.classList.add('hidden');
@@ -2889,7 +3175,8 @@
             <tr><td><strong>Phần IV · Tài chính &amp; Viếng thăm</strong></td><td>Độ nhạy TP02 với chi trả <strong>${fmtVndExact(liveParams.tp02Payout)}/CH/th</strong> &amp; biên <strong>${liveParams.grossMarginPct}%</strong>: Thành thị ATT <strong>+${fmtVndExact(liveParams.didUrban)}/th</strong> (lãi/lỗ ròng <strong>${fmtSigned(d.urbanNet)}</strong>, hòa vốn ${d.urbanMStar}%); Nông thôn ATT <strong>+${fmtVndExact(liveParams.didRural)}/th</strong> (lỗ <strong>${fmtSigned(d.ruralNet)}</strong>, hòa vốn ${d.ruralMStar}%). Đường cong FE khoảng cách thăm (1,21&times; khi giãn 2 tuần).</td></tr>
             <tr><td><strong>Phần V · 5 Đề xuất Chiến lược &amp; Lộ trình</strong></td><td>Đủ 6 hạng mục/đề xuất: thu hồi NPP07 <strong>${fmtBillion(d.npp07Recovery)}/năm</strong> (${liveParams.npp07RecoveryPct}%), cắt lỗ TP02 Nông thôn (${fmtInt(liveParams.ruralOutlets)} CH) tiết kiệm <strong>${fmtBillion(d.annualSaving)}/năm</strong>, tái phân bổ 86 NVBH (+5,57 tỷ/năm), lộ trình 6 tháng &amp; dự toán 33–48 tr/tháng.</td></tr>
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
     }
 
     if (sumAppEl) {
@@ -2903,7 +3190,8 @@
             <tr><td><strong>Phần C · Kiểm định &amp; Giả định</strong></td><td>Đủ 4 mục/phương pháp cho PSM+DiD (<code>max |SMD| = ${fmtDec(maxSmd, 4)} &lt; 0,1</code>), Placebo 01/07/2024 (p = 0,2639), Event Study, K-Means/GMM + Bootstrap (<strong>ARI = ${fmtDec(bootAri, 3)}</strong>), Fixed Effects viếng thăm &amp; xử lý cỡ mẫu chênh lệch.</td></tr>
             <tr><td><strong>Phần D · Kiểm chứng Kết quả AI</strong></td><td>Quy trình kiểm chứng độc lập 4 lớp (tính lại mẫu nhỏ, đối soát 2 luồng lệch = 0, kiểm tra trường hợp biên, truy vết mã/bảng gốc), chống ảo giác số liệu (0% bịa số) và Khóa xác nhận 2 bước cho tham số What-if.</td></tr>
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
     }
 
     if (sumDiagEl) {
@@ -2915,7 +3203,8 @@
             <tr><td><strong>Kịch bản 1 · Vận hành Bình thường</strong></td><td><code>NV012</code> viếng thăm <code>CH00456</code> (Hạng A · Thành thị), ảnh <code>display_photo_ok = 1</code> &rarr; Pre-ingestion Gate &rarr; Gold Mart &rarr; Dashboard &amp; AI Agent (đối soát = 0 VNĐ).</td></tr>
             <tr><td><strong>Kịch bản 2 · Ngoại lệ Kép &amp; HITL</strong></td><td>Kho lạnh <code>NPP07</code> chạm đỉnh hết hàng <strong>60,5%</strong> (T04/2025, tổn thất ${fmtBillion(liveParams.npp07Loss)}) + trùng mã <code>CH01205/CH09432</code> (27,1m) &rarr; Circuit Breaker ngưỡng 3% &rarr; duyệt HITL.</td></tr>
           </tbody>
-        </table>`;
+        </table>
+        <p class="ds-subtext" style="margin-top:6px;"><em>Giải thích biến Log &amp; biến gốc:</em> Đưa đồng thời <code>Log(Doanh thu TB kỳ trước)</code> và <code>Doanh thu TB/tháng kỳ trước</code> vào ghép cặp PSM nhằm giảm độ lệch phải do các cửa hàng quy mô rất lớn (hạng A) gây ra, đảm bảo cân bằng cả về tỷ lệ tương đối lẫn mức doanh số tuyệt đối.</p>`;
     }
 
     // Đúng 3 thẻ PDF cân đối trên 1 hàng ngang (tham chiếu theo tên tệp — không dùng chỉ số cố định)

@@ -112,7 +112,7 @@
     a.download = filename;
     document.body.appendChild(a);
     a.click();
-    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 10000);
   }
 
   function downloadBlob(filename, blob) {

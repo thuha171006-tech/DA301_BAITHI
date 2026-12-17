@@ -163,8 +163,11 @@
     th { background: #F6F3FC; color: #5B4B8A; text-align: left; padding: 8px 10px; border: 1px solid #E9E5F5; font-weight: 700; line-height: 1.4; }
     td { padding: 8px 10px; border: 1px solid #EAE6F6; vertical-align: top; line-height: 1.5; }
     .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .svg-wrap { border: 1px solid #EAE6F6; border-radius: 12px; padding: 12px; margin: 12px 0; background: #FAF9FE; }
-    .svg-wrap svg { width: 100%; height: auto; }
+    .svg-wrap { border: 1px solid #EAE6F6; border-radius: 12px; padding: 12px; margin: 12px 0; background: #FAF9FE; page-break-inside: avoid; break-inside: avoid; }
+    .svg-wrap svg { width: 100%; height: auto; display: block; }
+    .pdf-chart-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0; page-break-inside: avoid; break-inside: avoid; }
+    .pdf-chart-card { border: 1px solid #EAE6F6; border-radius: 12px; padding: 10px 12px; background: #FFFFFF; page-break-inside: avoid; break-inside: avoid; }
+    .pdf-chart-card svg { width: 100%; height: auto; display: block; }
     ul, ol { margin: 6px 0 11px; padding-left: 20px; }
     li { margin-bottom: 5px; font-size: 12.8px; line-height: 1.6; }
     .page-break { page-break-before: always; break-before: page; }
@@ -175,7 +178,7 @@
       .sheet { box-shadow: none; border: none; padding: 0; max-width: 100%; }
       .page-break { page-break-before: always; break-before: page; }
       h2, h3, .part-banner { break-after: avoid; page-break-after: avoid; }
-      tr, .callout, .callout-info, .callout-warn, .callout-green, .svg-wrap, .kpi-strip, .q-meta-row, .strat-card, .formula-box, .meta-grid, .toc-box { break-inside: avoid; page-break-inside: avoid; }
+      tr, .callout, .callout-info, .callout-warn, .callout-green, .svg-wrap, .pdf-chart-grid-2, .pdf-chart-card, .erd-diagram-box, .kpi-strip, .q-meta-row, .strat-card, .formula-box, .meta-grid, .toc-box { break-inside: avoid; page-break-inside: avoid; }
     }
   </style>
 </head>
@@ -220,10 +223,16 @@
   }
 
   function downloadBomCsv(filename, headers, rows) {
-    const line = (arr) => arr.map((v) => JSON.stringify(v ?? '')).join(',');
-    const csv = '\uFEFF' + [line(headers), ...rows.map(line)].join('\n') + '\n';
+    const safeHeaders = Array.isArray(headers) && headers.length ? headers : ['Chi_tieu', 'Gia_tri'];
+    const safeRows = Array.isArray(rows) ? rows : [];
+    const escCsv = (v) => {
+      const s = String(v === null || v === undefined ? '' : v);
+      return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const line = (arr) => arr.map(escCsv).join(',');
+    const csv = '\uFEFF' + [line(safeHeaders), ...safeRows.map(line)].join('\r\n') + '\r\n';
     global.DecisionZip.downloadFile(filename, csv, 'text/csv;charset=utf-8');
-    if (global.showToast) global.showToast(`Đã tải tệp CSV chuẩn UTF-8: ${filename}`);
+    if (global.showToast) global.showToast(`Đã tải tệp CSV chuẩn UTF-8: ${filename} (${safeRows.length} dòng)`);
     return csv;
   }
 
