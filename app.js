@@ -694,6 +694,7 @@ async function runJoinPreview() {
       <div class="notice-banner ${res.fanout_pct > 0 ? 'warn' : 'ok'}">${esc(res.warning)}</div>
       <div class="table-wrap mt-8"><table><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
       <tbody>${(res.preview || []).map((row) => `<tr>${cols.map((c) => `<td>${esc(row[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+    out.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   } catch (e) { out.innerHTML = `<div class="notice-banner err">${esc(e.message)}</div>`; }
 }
 

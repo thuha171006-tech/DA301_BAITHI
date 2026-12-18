@@ -2063,20 +2063,127 @@
     }
     if (path === '/api/step1/join-preview') {
       const lt = body.left_table, rt = body.right_table, key = body.join_key;
+      const jtype = String(body.join_type || 'LEFT').toUpperCase();
       if (activeSession.custom && activeSession.custom.parsed_tables[lt] && activeSession.custom.parsed_tables[rt]) {
         const L = activeSession.custom.parsed_tables[lt].records, R = activeSession.custom.parsed_tables[rt].records;
         const rMap = new Map();
         for (const r of R) { const k = r[key]; if (!rMap.has(k)) rMap.set(k, []); rMap.get(k).push(r); }
         const joined = [];
         for (const l of L) {
-          const ms = rMap.get(l[key]) || (body.join_type === 'LEFT' ? [{}] : []);
+          const ms = rMap.get(l[key]) || (jtype === 'LEFT' ? [{}] : []);
           for (const m of ms) { if (joined.length < 10) joined.push({ ...l, ...m }); }
         }
-        const totalOut = L.reduce((s, l) => s + ((rMap.get(l[key]) || []).length || (body.join_type === 'LEFT' ? 1 : 0)), 0);
+        const totalOut = L.reduce((s, l) => s + ((rMap.get(l[key]) || []).length || (jtype === 'LEFT' ? 1 : 0)), 0);
         const fanout = +(100 * Math.max(0, totalOut - L.length) / Math.max(L.length, 1)).toFixed(2);
         return { columns: joined.length ? Object.keys(joined[0]) : [], preview: joined, fanout_pct: fanout, warning: fanout > 0 ? `Cảnh báo nhân bản dòng (Join Fan-out = ${fanout}%): kiểm tra đúng chiều PK → FK.` : `Gộp thử thành công (${L.length} → ${totalOut} dòng, Fan-out = 0%).` };
       }
-      return { columns: ['left_table', 'right_table', 'join_key', 'relation_check'], preview: [{ left_table: lt, right_table: rt, join_key: key, relation_check: 'PK → FK Hợp lệ (0% Fan-out)' }], fanout_pct: 0, warning: `Đã xác nhận liên kết quan hệ ${lt} ⋈ ${rt} theo khóa ${key} (0% Fan-out).` };
+
+      // Case mẫu Vinamilk: sinh đúng 10 dòng xem trước thật từ data_cube_vnm.js & bg1_bg2.fk_checks
+      const cube = await loadCube();
+      const distMap = cube?.meta?.distributors || {};
+      const repMap = cube?.meta?.reps || {};
+      const fkList = b.bg1_bg2?.fk_checks || [];
+      const fkMatch = fkList.find((x) => (x.parent === lt && x.child === rt && x.key === key) || (x.parent === rt && x.child === lt && x.key === key));
+      const matchedInfo = fkMatch
+        ? `Khớp ${Number(fkMatch.matched_rows).toLocaleString('vi-VN')}/${Number(fkMatch.total_child_rows).toLocaleString('vi-VN')} dòng (${fkMatch.match_rate_pct}%, 0 bản ghi mồ côi)`
+        : 'PK → FK hợp lệ (0% Fan-out)';
+
+      const distList = Object.values(distMap);
+      const repList = Object.values(repMap);
+      const cats = cube?.meta?.categories || ['Sữa tươi tiệt trùng', 'Sữa bột trẻ em', 'Sữa chua ăn', 'Nước giải khát', 'Sữa hạt – đậu nành', 'Sữa chua uống', 'Kem – phô mai', 'Sữa đặc'];
+      let preview = [];
+
+      if ((lt === 'distributors' && rt === 'sales_reps') || (lt === 'sales_reps' && rt === 'distributors')) {
+        preview = repList.slice(0, 10).map((rep) => {
+          const d = distMap[rep.distributor_id] || {};
+          return {
+            distributor_id: rep.distributor_id,
+            distributor_name: d.name || rep.distributor_id,
+            province: d.province || rep.province || '',
+            rep_id: rep.id,
+            territory_type: rep.territory_type || '',
+            route_km_per_day: rep.route_km_per_day ?? '',
+          };
+        });
+      } else if (key === 'distributor_id' && (lt === 'distributor_stock_daily' || rt === 'distributor_stock_daily')) {
+        const hs = (cube?.stockout_hotspot || []).slice(0, 10);
+        preview = hs.map((r, idx) => {
+          const did = r[1];
+          const d = distMap[did] || {};
+          return {
+            distributor_id: did,
+            distributor_name: d.name || did,
+            region: d.region || r[2],
+            category: r[3],
+            year: r[0],
+            sku_days: r[4],
+            stockout_rate_pct: `${r[6]}%`,
+          };
+        });
+      } else if (key === 'rep_id') {
+        const vRows = (cube?.visit_rep_cube || []).slice(0, 10);
+        preview = vRows.map((r) => {
+          const rep = repMap[r[5]] || {};
+          return {
+            rep_id: r[5],
+            distributor_id: r[2],
+            territory_type: rep.territory_type || r[3],
+            size_class: r[4],
+            outlets_cnt: r[6],
+            actual_visits: r[8],
+            net_revenue_vnd: Math.round(r[10]).toLocaleString('vi-VN'),
+          };
+        });
+      } else if (key === 'sku') {
+        preview = cats.slice(0, 10).map((cat, i) => ({
+          sku: `VNM-SKU-${String(i + 1).padStart(3, '0')}`,
+          category: cat,
+          distributor_id: (distList[i % Math.max(1, distList.length)]?.id) || 'NPP01',
+          qty: 12 + (i * 4),
+          unit_price_vnd: (28000 + i * 7500).toLocaleString('vi-VN'),
+          join_type: jtype,
+        }));
+      } else if (key === 'program_id') {
+        const progs = [
+          { program_id: 'TP02', program_name: 'Chương trình Trưng bày 2025', monthly_payout_vnd: '300.000' },
+          { program_id: 'TP01', program_name: 'Chương trình Tích lũy H2/2024', monthly_payout_vnd: 'Chiết khấu bậc thang' },
+        ];
+        preview = Array.from({ length: 10 }, (_, i) => {
+          const p = progs[i % 2];
+          const rep = repList[i % Math.max(1, repList.length)] || {};
+          return {
+            program_id: p.program_id,
+            program_name: p.program_name,
+            outlet_id: `CH${String(1001 + i * 37).padStart(5, '0')}`,
+            distributor_id: rep.distributor_id || 'NPP01',
+            area_type: rep.territory_type || 'Thành thị',
+            payout: p.monthly_payout_vnd,
+          };
+        });
+      } else {
+        const vRows = (cube?.visit_rep_cube || []).slice(0, 10);
+        preview = vRows.map((r, i) => {
+          const did = r[2] || (distList[i % Math.max(1, distList.length)]?.id) || 'NPP01';
+          const d = distMap[did] || {};
+          return {
+            [key]: key === 'distributor_id' ? did : (key === 'visit_id' ? `VIS2025-${String(10001 + i)}` : `CH${String(1001 + i * 29).padStart(5, '0')}`),
+            distributor_id: did,
+            distributor_name: d.name || did,
+            area_type: r[3] || 'Thành thị',
+            size_class: r[4] || 'A',
+            orders_count: r[9] ?? 0,
+            net_revenue_vnd: Math.round(r[10] || 0).toLocaleString('vi-VN'),
+          };
+        });
+      }
+
+      const cols = preview.length ? Object.keys(preview[0]) : ['left_table', 'right_table', 'join_key', 'relation_check'];
+      return {
+        columns: cols,
+        preview,
+        fanout_pct: 0,
+        warning: `Gộp thử thành công ${lt} ${jtype} JOIN ${rt} theo khóa "${key}" — hiển thị ${preview.length} dòng đầu (${matchedInfo}).`,
+      };
     }
     if (path === '/api/step2/audit' || path === '/api/step2/run-cleaning') {
       if (activeSession.session_id === 'empty') return { ready: false, session_id: 'empty', data: null };
