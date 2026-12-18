@@ -102,8 +102,6 @@
           </div>
           <div class="btn-row">
             <button type="button" class="btn btn-ghost btn-sm" onclick="loadStep1Plan(true)">Tải lại kế hoạch</button>
-            <button type="button" class="btn btn-pastel btn-sm" onclick="exportAnalysisPlanMd()">Tải Markdown (.MD)</button>
-            <button type="button" class="btn btn-primary btn-sm" onclick="exportAnalysisPlanFull()">Tải Bản kế hoạch phân tích (PDF / A4)</button>
           </div>
         </div>
 
@@ -209,6 +207,16 @@
           </div>
         </div>
 
+        <div class="card mt-16" id="s1-export-card">
+          <div class="chart-toolbar-head">
+            <h3>Xuất Báo cáo Kế hoạch Phân tích</h3>
+            <div class="btn-row">
+              <button type="button" class="btn btn-pastel btn-sm" onclick="exportAnalysisPlanMd()">Tải Markdown (.MD)</button>
+              <button type="button" class="btn btn-primary btn-sm" onclick="exportAnalysisPlanFull()">Tải Bản kế hoạch phân tích (PDF / A4)</button>
+            </div>
+          </div>
+        </div>
+
         <div class="step-footer-nav mt-20" data-step-nav="1"></div>
       </section>
 
@@ -220,7 +228,6 @@
             <h2>Tiếp nhận &amp; Tích hợp Dữ liệu Đa bảng</h2>
           </div>
           <div class="btn-row">
-            <button type="button" class="btn btn-primary btn-sm" id="btn-export-step2-report" onclick="exportStep2Exploration()">Tải Báo cáo Khám phá Dữ liệu (3 Phần · PDF)</button>
             <button type="button" class="btn btn-ghost btn-sm" onclick="switchOrUploadDataset()">Xóa dữ liệu phiên hiện tại</button>
           </div>
         </div>
@@ -261,9 +268,9 @@
           </div>
         </div>
 
-        <!-- Khám phá dữ liệu trọng yếu Hạng mục B (4 kiểm tra bắt buộc) -->
+        <!-- Khám phá dữ liệu trọng yếu (4 kiểm tra bắt buộc) -->
         <div class="card mt-16 hidden" id="step2-exploration-card">
-          <h3>Khám phá Dữ liệu Trọng yếu &amp; Kiểm chứng Ban đầu (Hạng mục B)</h3>
+          <h3>Khám phá Dữ liệu Trọng yếu &amp; Kiểm chứng Ban đầu</h3>
           <div id="step2-exploration-checks" class="mt-12"></div>
         </div>
 
@@ -312,6 +319,15 @@
               <span>Dữ liệu bên ngoài chuẩn hóa (UTF-8 Tiếng Việt · Có nguồn chính thống)</span><span class="chev">&#9662;</span>
             </button>
             <div id="s1-ext" class="toggle-body hidden"></div>
+          </div>
+        </div>
+
+        <div class="card mt-16" id="step2-export-report-card">
+          <div class="chart-toolbar-head">
+            <h3>Xuất Báo cáo Khám phá Dữ liệu</h3>
+            <div class="btn-row">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-export-step2-report" onclick="exportStep2Exploration()">Tải Báo cáo Khám phá Dữ liệu (3 Phần · PDF)</button>
+            </div>
           </div>
         </div>
 
@@ -1301,6 +1317,6 @@
   <script src="./data/dashboard_guide_pdf.js?v=27"></script>
   <script src="./dashboard_f.js?v=27"></script>
   <script src="./step457_modules.js?v=32"></script>
-  <script src="./app.js?v=31"></script>
+  <script src="./app.js?v=33"></script>
 </body>
 </html>

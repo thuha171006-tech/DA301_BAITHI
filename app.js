@@ -781,7 +781,7 @@ async function loadStep2Ingestion() {
           <p class="muted" style="font-size:0.8rem;">${esc(ec.duplicate_outlets_check.criteria)}</p>
         </div>
         <div class="card-sub">
-          <strong>4. Kiểm tra 2 tiêu chí nghiệm thu Hạng mục B</strong>
+          <strong>4. Kiểm tra 2 tiêu chí nghiệm thu</strong>
           <ul class="check-list mt-6" style="margin-bottom:0;">
             ${(ec.acceptance_criteria || []).map((x) => `<li style="font-size:0.82rem;">${esc(x)}</li>`).join('')}
           </ul>
